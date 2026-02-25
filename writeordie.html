@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WriteOrDie | Survive the Blank Page</title>
+    <style>
+        :root {
+            --bg: #0a0a0a;
+            --text: #e0e0e0;
+            --accent: #ff4757;
+            --warning: #ffa502;
+            --font-main: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: var(--font-main);
+            height: 100vh;
+            overflow: hidden;
+            transition: background-color 0.5s ease;
+        }
+
+        /* The "Panic" State */
+        body.panic { background-color: #2f0000; }
+        body.deleting { background-color: #600000; animation: flash 0.5s infinite; }
+
+        @keyframes flash {
+            0% { opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { opacity: 1; }
+        }
+
+        /* Layout */
+        .container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid #333;
+            opacity: 0.6;
+        }
+
+        #editor {
+            flex-grow: 1;
+            background: transparent;
+            border: none;
+            color: var(--text);
+            font-size: 1.25rem;
+            line-height: 1.6;
+            resize: none;
+            outline: none;
+            padding-top: 2rem;
+            caret-color: var(--accent);
+        }
+
+        /* UI Overlays */
+        #warning-overlay {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 8rem;
+            font-weight: 900;
+            color: rgba(255, 255, 255, 0.1);
+            pointer-events: none;
+            text-transform: uppercase;
+            z-index: 10;
+        }
+
+        .stats-bar {
+            display: flex;
+            gap: 20px;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .mode-toggle {
+            cursor: pointer;
+            color: var(--warning);
+            font-weight: bold;
+        }
+
+        /* Achievements Modal */
+        #modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.9);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+        }
+
+        .modal-content {
+            background: #1a1a1a;
+            padding: 3rem;
+            border-radius: 10px;
+            border: 1px solid var(--accent);
+        }
+
+        .btn {
+            background: var(--accent);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            margin-top: 20px;
+            cursor: pointer;
+            text-transform: uppercase;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="warning-overlay"></div>
+
+    <div class="container">
+        <header>
+            <div class="logo">WRITEnDIE</div>
+            <div class="stats-bar">
+                <span>Words: <span id="word-count">0</span></span>
+                <span>Streak: <span id="streak">0</span>m</span>
+                <span class="mode-toggle" id="mode-btn">NORMAL (5s)</span>
+            </div>
+        </header>
+
+        <textarea id="editor" placeholder="Start typing... or lose everything."></textarea>
+    </div>
+
+    <div id="modal">
+        <div class="modal-content">
+            <h2 id="modal-title">Session Over!</h2>
+            <p id="modal-body"></p>
+            <button class="btn" onclick="location.reload()">Try Again</button>
+            <button class="btn" style="background:#444" onclick="copyResult()">Share Survival</button>
+        </div>
+    </div>
+
+    <script>
+        const editor = document.getElementById('editor');
+        const warningUI = document.getElementById('warning-overlay');
+        const wordCountUI = document.getElementById('word-count');
+        const streakUI = document.getElementById('streak');
+        const modeBtn = document.getElementById('mode-btn');
+
+        let config = {
+            idleLimit: 5000, // 5 seconds
+            deleteInterval: 100, // ms between character deletion
+            hardcore: false
+        };
+
+        let idleTimer;
+        let countdownInterval;
+        let deletionInterval;
+        let startTime = Date.now();
+        let secondsPassed = 0;
+
+        // 1. INPUT DETECTION
+        editor.addEventListener('input', () => {
+            resetTimers();
+            updateStats();
+        });
+
+        function resetTimers() {
+            // Stop all punishment
+            clearTimeout(idleTimer);
+            clearInterval(countdownInterval);
+            clearInterval(deletionInterval);
+            
+            document.body.classList.remove('panic', 'deleting');
+            warningUI.innerText = "";
+            
+            // Start the clock again
+            idleTimer = setTimeout(startPanic, config.idleLimit * 0.6); 
+        }
+
+        // 2. THE PANIC SEQUENCE
+        function startPanic() {
+            document.body.classList.add('panic');
+            let timeLeft = config.hardcore ? 2 : 3;
+
+            countdownInterval = setInterval(() => {
+                warningUI.innerText = timeLeft;
+                if (timeLeft <= 0) {
+                    clearInterval(countdownInterval);
+                    startDeletion();
+                }
+                timeLeft--;
+            }, 1000);
+        }
+
+        // 3. THE DELETION (The "Die" in WriteOrDie)
+        function startDeletion() {
+            document.body.classList.add('deleting');
+            warningUI.innerText = "LOSING DATA";
+            
+            deletionInterval = setInterval(() => {
+                const text = editor.value;
+                if (text.length > 0) {
+                    editor.value = text.substring(0, text.length - 1);
+                    updateStats();
+                } else {
+                    showGameOver();
+                }
+            }, config.deleteInterval);
+        }
+
+        // 4. STATS & MODES
+        function updateStats() {
+            const text = editor.value;
+            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            wordCountUI.innerText = words;
+            
+            const minutes = Math.floor((Date.now() - startTime) / 60000);
+            streakUI.innerText = minutes;
+        }
+
+        modeBtn.addEventListener('click', () => {
+            config.hardcore = !config.hardcore;
+            config.idleLimit = config.hardcore ? 3000 : 5000;
+            modeBtn.innerText = config.hardcore ? "HARDCORE (3s)" : "NORMAL (5s)";
+            editor.focus();
+        });
+
+        function showGameOver() {
+            clearInterval(deletionInterval);
+            const modal = document.getElementById('modal');
+            const body = document.getElementById('modal-body');
+            modal.style.display = 'flex';
+            body.innerText = `You survived ${streakUI.innerText} minutes. Your focus was broken.`;
+        }
+
+        function copyResult() {
+            const text = `I just survived ${streakUI.innerText} minutes on WriteOrDie. Can you beat my streak?`;
+            navigator.clipboard.writeText(text);
+            alert("Result copied to clipboard!");
+        }
+
+        // Initial Focus
+        window.onload = () => editor.focus();
+    </script>
+</body>
+</html>
